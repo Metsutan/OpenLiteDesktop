@@ -23,115 +23,19 @@ import '@static/css/item-tooltip.css';
 
 import './helpers/titlebarHelpers.js';
 import { setupWorldSelectorObserver } from './helpers/worldSelectHelper';
+import { obtainCachedGameClient } from './helpers/clientCache';
 
 // Load settings via centralized API (values are available via window.settings)
 await window.settings.getAll();
 
-async function obtainGameClient() {
-    const highspellAssetsURL = 'https://api.openspell.dev/assetsClient';
-
+async function obtainGameClient(): Promise<string> {
     const highliteResources = new HighliteResources();
     await highliteResources.init();
 
-    // Check if clientLastVersion is set
-    const clientLastVersion = await highliteResources.getItem('clientLastVersion');
-
-    // Get Asset JSON to determine latest version
-    const highSpellAssetJSON = await fetch(highspellAssetsURL).then(r => r.json());
-    const remoteLastVersion = highSpellAssetJSON.data.latestClientVersion;
-
-    // Load the stored hooks
-    const savedHooks = await Reflector.hasSavedHooks();
-
-    // Fetch the latest client
-    async function fetchLatestClient() {
-
-        // Define the highspell url
-        const highSpellClientURL = `https://cdn.openspell.dev/js/client/client.${highSpellAssetJSON.data.latestClientVersion}.js`;
-
-        // Log the url
-        console.log(highSpellClientURL);
-
-        // Return the new client code
-        return await fetch(highSpellClientURL + '?time=' + Date.now()).then(r => r.text());
-    }
-
-    let highSpellClient: string | null = null;
-    if (
-        clientLastVersion == undefined ||
-        clientLastVersion < remoteLastVersion ||
-        !savedHooks
-    ) {
-        console.log(
-            '[Ryelite Loader] High Spell Client Version is outdated, updating...'
-        );
-
-        // Fetch the latest client
-        highSpellClient = await fetchLatestClient();
-
-        // Reflect the game hooks
-        await Reflector.loadHooksFromSource(highSpellClient);
-
-        // --- MULTI-SCOPE INJECTION ---
-        // This drops a scope-capturing probe into every module. 
-        // When get() is called, it searches all scopes until it finds the requested variable.
-        const hookCode = `window.ryeliteScopes = window.ryeliteScopes || [];
-        window.ryeliteScopes.push(function (a) {
-            return eval(a);
-        });
-        if (!document.client) {
-            document.client = {};
-            document.client.get = function (a) {
-                for (let i = 0; i < window.ryeliteScopes.length; i++) {
-                    try {
-                        let res = window.ryeliteScopes[i](a);
-                        if (res !== undefined) return res;
-                    } catch (e) {}
-                }
-            };
-            document.client.set = function (a, b) {
-                for (let i = 0; i < window.ryeliteScopes.length; i++) {
-                    try {
-                        window.ryeliteScopes[i](a + " = " + b);
-                        return;
-                    } catch (e) {}
-                }
-            };
-        }`;
-
-        if (highSpellClient.includes('"use strict";')) {
-            // Inject the probe right after the strict mode declaration of every module
-            highSpellClient = highSpellClient.replace(/"use strict";/g, '"use strict";' + hookCode);
-        } else {
-            // Fallback for non-strict files
-            highSpellClient = highSpellClient.replace(/\{/, '{' + hookCode);
-        }
-
-        // Save latest version
-        await highliteResources.setItem('highSpellClient', highSpellClient);
-        await highliteResources.setItem('clientLastVersion', remoteLastVersion);
-        console.log(
-            '[OpenLite Loader] High Spell Client Version ' +
-            highSpellAssetJSON.data.latestClientVersion +
-            ' downloaded.'
-        );
-    } else {
-        console.log(
-            '[OpenLite Loader] High Spell Client Version is up to date.'
-        );
-
-        // Load the client from save db
-        highSpellClient = await highliteResources.getItem('highSpellClient');
-
-        // Load the hooks from db
-        await Reflector.loadHooksFromDB();
-
-        setTimeout(async () => {
-            await Reflector.loadHooksFromSource(highSpellClient || '');
-        }, 200);
-    }
-
-    return Promise.resolve(highSpellClient);
+    return obtainCachedGameClient({
+        resources: highliteResources,
+        reflector: Reflector,
+    });
 }
 
 // POST Request to https://openspell.dev/game

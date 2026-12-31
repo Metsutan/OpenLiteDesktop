@@ -130,8 +130,25 @@ export async function createClientWindow() {
         (details, callback) => {
             const responseHeaders = details.responseHeaders || {};
 
-            // Allow access to the response
+            // Allow access to the response and expose ETag for client cache validation
             responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+            const existingExposeKey = Object.keys(responseHeaders).find(
+                key => key.toLowerCase() === 'access-control-expose-headers'
+            );
+            if (existingExposeKey) {
+                const values = responseHeaders[existingExposeKey] || [];
+                const hasEtag = values.some(v =>
+                    v
+                        .split(',')
+                        .map(h => h.trim().toLowerCase())
+                        .includes('etag')
+                );
+                if (!hasEtag) {
+                    responseHeaders[existingExposeKey] = [...values, 'ETag'];
+                }
+            } else {
+                responseHeaders['Access-Control-Expose-Headers'] = ['ETag'];
+            }
 
             // Force cookies to be SameSite=None; Secure so they are sent in cross-origin POSTs (like /game)
             if (responseHeaders['set-cookie']) {
